@@ -4,11 +4,11 @@ const crypto = require('crypto');
 //genera un token jwt de acceso por un corto tiempo
 //validaciones rapidas con id y rol del user
 
-const generateAccesToken = (user) => {
+const generateAccessToken = (user) => {
     return jwt.sign(
         {
             id: user._id,
-            role: user._role,
+            role: user.role,
         },
         process.env.JWT_SECRET,
         {
@@ -30,7 +30,7 @@ const generateRefreshToken = (user) => {
 };
 
 
-const verifyAccesToken = (token) => {
+const verifyAccessToken = (token) => {
     return jwt.verify(token, process.env.JWT_SECRET);
 };
 
@@ -52,9 +52,9 @@ const hashToken = (token) => {
 };
 
 module.exports = {
-    generateAccesToken,
+    generateAccessToken,
     generateRefreshToken,
-    verifyAccesToken,
+    verifyAccessToken,
     verifyRefreshToken,
     generateRandomToken,
     hashToken,
