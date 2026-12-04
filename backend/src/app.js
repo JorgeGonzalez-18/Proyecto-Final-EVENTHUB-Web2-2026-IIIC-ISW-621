@@ -3,6 +3,7 @@ const cors = require("cors");
 const helmet = require("helmet");
 const rateLimit = require("express-rate-limit");
 const { errorHandler } = require("./middlewares/errorHandler");
+const categoryRoutes = require("./routes/categoryRoutes");
 
 const app = express();
 
@@ -36,6 +37,7 @@ app.get("/api/health", (req, res) => {
 });
 
 // aqui van las rutas
+app.use("/api/categories", categoryRoutes);
 
 //Middleware centralizado de errores
 app.use(errorHandler);
