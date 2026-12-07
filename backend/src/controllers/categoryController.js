@@ -1,6 +1,6 @@
 const categoryService = require("../services/categoryService");
 
-exports.categoryService = async (req, res) => {
+exports.createCategory = async (req, res) => {
     const category = await categoryService.createCategory(req.body);
     return res.status(201).json(category);
 };
