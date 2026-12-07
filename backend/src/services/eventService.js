@@ -3,6 +3,7 @@ const Event = require("../models/Event");
 const Category = require("../models/Category");
 const { paginate } = require("../middlewares/queryHelper");
 const { createError } = require("../middlewares/errorHandler");
+const { deleteFromS3, getPublicFileUrl } = require("../config/s3");
 
 // Helper interno: verifica que el usuario sea el dueño del evento o administrador
 const assertOwnershipOrAdmin = (event, user) => {
@@ -254,6 +255,113 @@ const cancelEvent = async (id, user) => {
   return event;
 };
 
+// Helper interno para limpiar archivos subidos a S3 si falla una validación
+const cleanupUploadedFiles = async (files) => {
+  if (!files) return;
+  const allFiles = [
+    ...(files.coverImage || []),
+    ...(files.gallery || []),
+  ];
+  await Promise.allSettled(allFiles.map((file) => deleteFromS3(file.key)));
+};
+
+const uploadEventImages = async (id, files, user) => {
+  const coverFiles = files?.coverImage || [];
+  const galleryFiles = files?.gallery || [];
+
+  if (coverFiles.length === 0 && galleryFiles.length === 0) {
+    throw createError(400, "Debe subir al menos una imagen (coverImage o gallery)");
+  }
+
+  try {
+    const event = await Event.findById(id);
+    if (!event) {
+      throw createError(404, "Evento no encontrado");
+    }
+
+    assertOwnershipOrAdmin(event, user);
+
+    if (["cancelled", "finished"].includes(event.status)) {
+      throw createError(400, `No se pueden modificar imágenes de un evento "${event.status}"`);
+    }
+
+    // Validar máximo de 8 imágenes en galería
+    if (event.gallery.length + galleryFiles.length > 8) {
+      throw createError(400, "La galería del evento no puede superar las 8 imágenes");
+    }
+
+    // Si se sube nueva portada, guardar referencia de la anterior para borrarla de S3
+    const oldCoverKey = event.coverImage?.key || null;
+
+    if (coverFiles.length > 0) {
+      const cover = coverFiles[0];
+      event.coverImage = {
+        url: getPublicFileUrl(cover),
+        key: cover.key,
+      };
+    }
+
+    if (galleryFiles.length > 0) {
+      const newGalleryImages = galleryFiles.map((file) => ({
+        url: getPublicFileUrl(file),
+        key: file.key,
+      }));
+      event.gallery.push(...newGalleryImages);
+    }
+
+    await event.save();
+
+    // Eliminar la portada anterior de S3 solo después de guardar bien en MongoDB
+    if (coverFiles.length > 0 && oldCoverKey) {
+      await deleteFromS3(oldCoverKey).catch(() => {});
+    }
+
+    return event;
+  } catch (error) {
+    await cleanupUploadedFiles(files);
+    throw error;
+  }
+};
+
+const deleteEventImage = async (id, imageKey, user) => {
+  if (!imageKey) {
+    throw createError(400, "Debe indicar el campo 'key' de la imagen a eliminar");
+  }
+
+  const event = await Event.findById(id);
+  if (!event) {
+    throw createError(404, "Evento no encontrado");
+  }
+
+  assertOwnershipOrAdmin(event, user);
+
+  let found = false;
+
+  if (event.coverImage && event.coverImage.key === imageKey) {
+    event.coverImage = null;
+    found = true;
+  } else {
+    const initialLength = event.gallery.length;
+    event.gallery = event.gallery.filter((img) => img.key !== imageKey);
+    if (event.gallery.length < initialLength) {
+      found = true;
+    }
+  }
+
+  if (!found) {
+    throw createError(404, "Imagen no encontrada en este evento");
+  }
+
+  await deleteFromS3(imageKey);
+  await event.save();
+
+  return {
+    message: "Imagen eliminada exitosamente",
+    coverImage: event.coverImage,
+    gallery: event.gallery,
+  };
+};
+
 module.exports = {
   createEvent,
   getEvents,
@@ -262,4 +370,6 @@ module.exports = {
   updateEvent,
   publishEvent,
   cancelEvent,
+  uploadEventImages,
+  deleteEventImage,
 };

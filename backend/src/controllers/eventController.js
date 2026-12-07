@@ -54,3 +54,19 @@ exports.cancelEvent = async (req, res) => {
   const event = await eventService.cancelEvent(req.params.id, user);
   return res.status(200).json({ message: "Evento cancelado exitosamente", event });
 };
+
+exports.uploadEventImages = async (req, res) => {
+  const user = getRequestUser(req);
+  const event = await eventService.uploadEventImages(req.params.id, req.files, user);
+  return res.status(200).json({
+    message: "Imágenes actualizadas exitosamente",
+    coverImage: event.coverImage,
+    gallery: event.gallery,
+  });
+};
+
+exports.deleteEventImage = async (req, res) => {
+  const user = getRequestUser(req);
+  const result = await eventService.deleteEventImage(req.params.id, req.body.key, user);
+  return res.status(200).json(result);
+};
