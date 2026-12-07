@@ -21,6 +21,11 @@ exports.createEvent = async (req, res) => {
   return res.status(201).json(event);
 };
 
+exports.getEvents = async (req, res) => {
+  const result = await eventService.getEvents(req.query);
+  return res.status(200).json(result);
+};
+
 exports.getEventById = async (req, res) => {
   const event = await eventService.getEventById(req.params.id);
   return res.status(200).json(event);

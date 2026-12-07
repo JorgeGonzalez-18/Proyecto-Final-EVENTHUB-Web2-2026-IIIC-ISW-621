@@ -23,9 +23,15 @@ const paginate = async (model, queryParams, options = {}) => {
         const order = queryParams.order === "asc" ? 1 : -1;
         sort = { [queryParams.sortBy]: order };
     }
+    
+    let query = model.find(filter).sort(sort).skip(skip).limit(limit);
+    
+    if (options.populate) {
+        query = query.populate(options.populate);
+    }
 
     const [data, total] = await Promise.all([
-        model.find(filter).sort(sort).skip(skip).limit(limit),
+        query,
         model.countDocuments(filter),
     ]);
 

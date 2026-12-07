@@ -1,3 +1,4 @@
+const mongoose = require("mongoose");
 const Event = require("../models/Event");
 const Category = require("../models/Category");
 const { paginate } = require("../middlewares/queryHelper");
@@ -44,6 +45,89 @@ const createEvent = async (data, organizerId) => {
   ]);
 };
 
+const getEvents = async (queryParams) => {
+  const baseFilter = { status: "published" };
+
+  // 1. Filtro por categoría (acepta ObjectId o slug, ej: ?category=tecnologia)
+  if (queryParams.category) {
+    if (mongoose.Types.ObjectId.isValid(queryParams.category)) {
+      baseFilter.category = queryParams.category;
+    } else {
+      const cat = await Category.findOne({
+        slug: queryParams.category.toLowerCase().trim(),
+        isActive: true,
+      });
+      if (!cat) {
+        return {
+          data: [],
+          pagination: {
+            total: 0,
+            page: Math.max(1, parseInt(queryParams.page, 10) || 1),
+            limit: Math.max(1, Math.min(100, parseInt(queryParams.limit, 10) || 10)),
+            totalPages: 0,
+            hasNextPage: false,
+            hasPrevPage: false,
+          },
+        };
+      }
+      baseFilter.category = cat._id;
+    }
+  }
+
+  // 2. Filtro por ubicación (búsqueda parcial sin importar mayúsculas)
+  if (queryParams.location) {
+    baseFilter.location = { $regex: queryParams.location.trim(), $options: "i" };
+  }
+
+  // 3. Filtro por rango de fechas o solo eventos próximos
+  const dateFilter = {};
+  if (queryParams.upcoming === "true") {
+    dateFilter.$gte = new Date();
+  }
+  if (queryParams.startDate) {
+    const start = new Date(queryParams.startDate);
+    dateFilter.$gte = dateFilter.$gte && dateFilter.$gte > start ? dateFilter.$gte : start;
+  }
+  if (queryParams.endDate) {
+    dateFilter.$lte = new Date(queryParams.endDate);
+  }
+  if (Object.keys(dateFilter).length > 0) {
+    baseFilter.date = dateFilter;
+  }
+
+  // 4. Filtro por precio (gratis o rango min/max)
+  if (queryParams.free === "true") {
+    baseFilter.price = 0;
+  } else {
+    const priceFilter = {};
+    if (queryParams.minPrice !== undefined) {
+      priceFilter.$gte = Number(queryParams.minPrice);
+    }
+    if (queryParams.maxPrice !== undefined) {
+      priceFilter.$lte = Number(queryParams.maxPrice);
+    }
+    if (Object.keys(priceFilter).length > 0) {
+      baseFilter.price = priceFilter;
+    }
+  }
+
+  // 5. Solo eventos con cupos disponibles
+  if (queryParams.onlyAvailable === "true") {
+    baseFilter.availableSpots = { $gt: 0 };
+  }
+
+  return await paginate(Event, queryParams, {
+    baseFilter,
+    allowedSort: ["date", "price", "title", "averageRating", "availableSpots", "createdAt"],
+    defaultSort: { date: 1 },
+    searchFields: ["title", "description", "location"],
+    populate: [
+      { path: "category", select: "name slug" },
+      { path: "organizer", select: "name avatar" },
+    ],
+  });
+};
+
 const getEventById = async (id) => {
   const event = await Event.findById(id)
     .populate("category", "name slug")
@@ -68,6 +152,7 @@ const getOrganizerEvents = async (organizerId, queryParams) => {
     allowedSort: ["title", "date", "price", "capacity", "createdAt"],
     defaultSort: { createdAt: -1 },
     searchFields: ["title", "description", "location"],
+    populate: [{ path: "category", select: "name slug" }],
   });
 };
 
@@ -171,6 +256,7 @@ const cancelEvent = async (id, user) => {
 
 module.exports = {
   createEvent,
+  getEvents,
   getEventById,
   getOrganizerEvents,
   updateEvent,

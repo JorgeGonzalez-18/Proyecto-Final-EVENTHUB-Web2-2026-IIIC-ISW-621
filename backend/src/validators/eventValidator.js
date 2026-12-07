@@ -100,7 +100,39 @@ const updateEventSchema = z.object({
     }),
 });
 
+const listEventsQuerySchema = z.object({
+  query: z.object({
+    page: z.coerce.number().int().min(1).optional(),
+    limit: z.coerce.number().int().min(1).max(100).optional(),
+    search: z.string().trim().optional(),
+    category: z.string().trim().optional(),
+    location: z.string().trim().optional(),
+    startDate: z
+      .string()
+      .refine((val) => !Number.isNaN(Date.parse(val)), {
+        message: "startDate no tiene un formato de fecha válido",
+      })
+      .optional(),
+    endDate: z
+      .string()
+      .refine((val) => !Number.isNaN(Date.parse(val)), {
+        message: "endDate no tiene un formato de fecha válido",
+      })
+      .optional(),
+    upcoming: z.enum(["true", "false"]).optional(),
+    free: z.enum(["true", "false"]).optional(),
+    onlyAvailable: z.enum(["true", "false"]).optional(),
+    minPrice: z.coerce.number().min(0, "minPrice no puede ser negativo").optional(),
+    maxPrice: z.coerce.number().min(0, "maxPrice no puede ser negativo").optional(),
+    sortBy: z
+      .enum(["date", "price", "title", "averageRating", "availableSpots", "createdAt"])
+      .optional(),
+    order: z.enum(["asc", "desc"]).optional(),
+  }),
+});
+
 module.exports = {
   createEventSchema,
   updateEventSchema,
+  listEventsQuerySchema
 };

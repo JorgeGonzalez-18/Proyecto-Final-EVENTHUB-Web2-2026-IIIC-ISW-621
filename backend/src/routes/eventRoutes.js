@@ -5,10 +5,12 @@ const { validateRequest } = require("../middlewares/validateRequest");
 const {
   createEventSchema,
   updateEventSchema,
+  listEventsQuerySchema,   
 } = require("../validators/eventValidator");
 
 // IMPORTANTE: rutas específicas como /mine siempre van ANTES de /:id, tener en cuenta compañeros
 router.get("/mine", eventController.getMyEvents);
+router.get("/", validateRequest(listEventsQuerySchema), eventController.getEvents);
 router.get("/:id", eventController.getEventById);
 
 // Rutas de organizador / admin 
