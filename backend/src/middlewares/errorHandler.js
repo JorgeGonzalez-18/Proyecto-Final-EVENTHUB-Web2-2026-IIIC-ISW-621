@@ -33,6 +33,17 @@ const errorHandler = (err, req, res, next) => {
             .json({ error: `Ya existe un registro con ese ${field}` });
     }
 
+        // Errores de subida de archivos (Multer)
+    if (err.name === "MulterError") {
+        if (err.code === "LIMIT_FILE_SIZE") {
+            return res.status(400).json({ error: "La imagen excede el tamaño máximo permitido (5 MB)" });
+        }
+        if (err.code === "LIMIT_UNEXPECTED_FILE") {
+            return res.status(400).json({ error: "Demasiados archivos o nombre de campo inválido" });
+        }
+        return res.status(400).json({ error: `Error al subir archivo: ${err.message}` });
+    }
+
     //Errores personalizados o error interno
     const status = err.statusCode || err.status || 500;
     return res.status(status).json({
