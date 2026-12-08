@@ -1,9 +1,21 @@
 const express = require("express");
 const router = express.Router();
 const dashboardController = require("../controllers/dashboardController");
+const { authenticate } = require("../middlewares/authMiddleware");
+const { authorize } = require("../middlewares/roleMiddleware");
 
-// Rutas del Dashboard del Organizador
-router.get("/organizer/summary", dashboardController.getOrganizerSummary);
-router.get("/organizer/events/:eventId/stats", dashboardController.getEventStats);
+// Rutas protegidas del Dashboard del Organizador
+router.get(
+  "/organizer/summary",
+  authenticate,
+  authorize("organizer", "admin"),
+  dashboardController.getOrganizerSummary
+);
+router.get(
+  "/organizer/events/:eventId/stats",
+  authenticate,
+  authorize("organizer", "admin"),
+  dashboardController.getEventStats
+);
 
 module.exports = router;
