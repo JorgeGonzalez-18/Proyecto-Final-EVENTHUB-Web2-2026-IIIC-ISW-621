@@ -182,6 +182,22 @@
                   >
                     Editar
                   </NuxtLink>
+                                    <NuxtLink
+                    :to="`/organizer/events/${ev._id}/edit`"
+                    class="text-xs text-indigo-600 font-medium hover:underline"
+                  >
+                    Editar
+                  </NuxtLink>
+                  <!-- AGREGA EL BOTÓN AQUÍ 👇 -->
+                  <button
+                    type="button"
+                    :disabled="downloadingReportId === ev._id"
+                    class="text-xs text-emerald-600 font-medium hover:underline disabled:opacity-50"
+                    @click="downloadReport(ev._id)"
+                  >
+                    {{ downloadingReportId === ev._id ? "Generando..." : "Reporte CSV" }}
+                  </button>
+                </td>
                 </td>
               </tr>
             </tbody>
@@ -202,6 +218,7 @@ const summary = ref<any>(null);
 const myEvents = ref<any[]>([]);
 const loading = ref(true);
 const errorMsg = ref("");
+const downloadingReportId = ref<string | null>(null);
 
 const formatDate = (isoDate: string) => {
   return new Date(isoDate).toLocaleDateString("es-CR", {
@@ -227,6 +244,23 @@ const fetchDashboard = async () => {
       "No se pudo cargar el dashboard. Debes iniciar sesión con una cuenta de organizador o administrador.";
   } finally {
     loading.value = false;
+  }
+};
+const downloadReport = async (eventId: string) => {
+  downloadingReportId.value = eventId;
+  errorMsg.value = "";
+  try {
+    const res = await request<{ downloadUrl: string }>(
+      `/dashboard/organizer/events/${eventId}/report`,
+      { method: "POST" }
+    );
+    if (res.downloadUrl) {
+      window.open(res.downloadUrl, "_blank");
+    }
+  } catch (err: any) {
+    errorMsg.value = err?.data?.error || "No se pudo generar el reporte.";
+  } finally {
+    downloadingReportId.value = null;
   }
 };
 
