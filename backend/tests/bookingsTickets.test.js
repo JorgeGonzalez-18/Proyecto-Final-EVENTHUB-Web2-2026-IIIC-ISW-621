@@ -25,6 +25,8 @@ beforeAll(async () => {
     replSet = await MongoMemoryReplSet.create({
         binary: { version: "6.0.14" },
         replSet: { count: 1 },
+        // En equipos lentos el replica set puede tardar más de los 10 s por defecto
+        instanceOpts: [{ launchTimeout: 60000 }],
     });
     await mongoose.connect(replSet.getUri());
 });
@@ -230,5 +232,165 @@ describe("Reservaciones, Entradas QR y Concurrencia", () => {
             status: "cancelled",
         });
         expect(cancelledTickets).toBe(3);
+    });
+});
+
+describe("Reglas de cancelación, eventos cancelados y capacidad", () => {
+    const createPublishedEvent = (overrides = {}) =>
+        Event.create({
+            title: "Evento de reglas",
+            description: "Evento para probar reglas de negocio",
+            category: category._id,
+            location: "Puntarenas",
+            date: futureDate(10),
+            capacity: 10,
+            availableSpots: 10,
+            price: 1000,
+            status: "published",
+            organizer: organizer._id,
+            ...overrides,
+        });
+
+    const book = (token, eventId, quantity = 1) =>
+        request(app)
+            .post("/api/bookings")
+            .set("Authorization", `Bearer ${token}`)
+            .send({ eventId: eventId.toString(), quantity });
+
+    it("rechaza cancelar a menos de 24 horas del evento", async () => {
+        const event = await createPublishedEvent({ date: new Date(Date.now() + 12 * 60 * 60 * 1000) });
+        const bookingRes = await book(tokenA, event._id, 2);
+        expect(bookingRes.status).toBe(201);
+
+        const res = await request(app)
+            .patch(`/api/bookings/${bookingRes.body.booking._id}/cancel`)
+            .set("Authorization", `Bearer ${tokenA}`);
+
+        expect(res.status).toBe(400);
+        expect((await Event.findById(event._id)).availableSpots).toBe(8);
+    });
+
+    it("impide que un usuario cancele la reservación de otro (403)", async () => {
+        const event = await createPublishedEvent();
+        const bookingRes = await book(tokenA, event._id);
+
+        const res = await request(app)
+            .patch(`/api/bookings/${bookingRes.body.booking._id}/cancel`)
+            .set("Authorization", `Bearer ${tokenB}`);
+
+        expect(res.status).toBe(403);
+    });
+
+    it("no permite cancelar si una entrada ya fue usada en puerta", async () => {
+        const event = await createPublishedEvent();
+        const bookingRes = await book(tokenA, event._id, 2);
+
+        await request(app)
+            .post("/api/tickets/validate")
+            .set("Authorization", `Bearer ${organizerToken}`)
+            .send({ code: bookingRes.body.tickets[0].code })
+            .expect(200);
+
+        const res = await request(app)
+            .patch(`/api/bookings/${bookingRes.body.booking._id}/cancel`)
+            .set("Authorization", `Bearer ${tokenA}`);
+
+        expect(res.status).toBe(400);
+        expect((await Event.findById(event._id)).availableSpots).toBe(8);
+    });
+
+    it("al cancelar el evento anula sus reservaciones y entradas y libera los cupos", async () => {
+        const event = await createPublishedEvent();
+        const resA = await book(tokenA, event._id, 2);
+        await book(tokenB, event._id, 3);
+
+        const cancelRes = await request(app)
+            .patch(`/api/events/${event._id}/cancel`)
+            .set("Authorization", `Bearer ${organizerToken}`);
+
+        expect(cancelRes.status).toBe(200);
+        expect(cancelRes.body.cancelledBookings).toBe(2);
+        expect(cancelRes.body.event.status).toBe("cancelled");
+        expect(cancelRes.body.event.availableSpots).toBe(10);
+
+        const Booking = mongoose.model("Booking");
+        expect(await Booking.countDocuments({ event: event._id, status: "confirmed" })).toBe(0);
+        expect(await Ticket.countDocuments({ event: event._id, status: "valid" })).toBe(0);
+
+        // La entrada de un evento cancelado ya no sirve en puerta
+        const validateRes = await request(app)
+            .post("/api/tickets/validate")
+            .set("Authorization", `Bearer ${organizerToken}`)
+            .send({ code: resA.body.tickets[0].code });
+        expect(validateRes.status).toBe(400);
+
+        // Ya no se puede reservar
+        const lateBooking = await book(tokenA, event._id);
+        expect(lateBooking.status).toBe(400);
+    });
+
+    it("rechaza entradas de un evento que ya terminó", async () => {
+        const event = await createPublishedEvent();
+        const bookingRes = await book(tokenA, event._id);
+
+        // Se simula que el evento ya pasó (inició hace 2 días y no tiene endDate)
+        await Event.updateOne(
+            { _id: event._id },
+            { date: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000) }
+        );
+
+        const res = await request(app)
+            .post("/api/tickets/validate")
+            .set("Authorization", `Bearer ${organizerToken}`)
+            .send({ code: bookingRes.body.tickets[0].code });
+
+        expect(res.status).toBe(400);
+        expect(res.body.error).toMatch(/finalizó/);
+    });
+
+    it("no permite bajar la capacidad por debajo de lo reservado y conserva las reservas al subirla", async () => {
+        const event = await createPublishedEvent();
+        await book(tokenA, event._id, 3);
+
+        const tooLow = await request(app)
+            .put(`/api/events/${event._id}`)
+            .set("Authorization", `Bearer ${organizerToken}`)
+            .send({ capacity: 2 });
+        expect(tooLow.status).toBe(400);
+
+        const raised = await request(app)
+            .put(`/api/events/${event._id}`)
+            .set("Authorization", `Bearer ${organizerToken}`)
+            .send({ capacity: 20, title: "Evento ampliado" });
+        expect(raised.status).toBe(200);
+        expect(raised.body.event?.capacity ?? raised.body.capacity).toBe(20);
+
+        const updated = await Event.findById(event._id);
+        expect(updated.capacity).toBe(20);
+        expect(updated.availableSpots).toBe(17);
+        expect(updated.title).toBe("Evento ampliado");
+    });
+
+    it("cambiar la capacidad mientras entran reservaciones no pierde cupos (sin sobreventa)", async () => {
+        const event = await createPublishedEvent({ capacity: 5, availableSpots: 5 });
+
+        await Promise.all([
+            book(tokenA, event._id, 2),
+            request(app)
+                .put(`/api/events/${event._id}`)
+                .set("Authorization", `Bearer ${organizerToken}`)
+                .send({ capacity: 6 }),
+            book(tokenB, event._id, 1),
+        ]);
+
+        const Booking = mongoose.model("Booking");
+        const reserved = (await Booking.find({ event: event._id, status: "confirmed" })).reduce(
+            (sum, b) => sum + b.quantity,
+            0
+        );
+        const updated = await Event.findById(event._id);
+
+        expect(updated.capacity).toBe(6);
+        expect(updated.availableSpots).toBe(updated.capacity - reserved);
     });
 });

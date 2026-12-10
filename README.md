@@ -30,9 +30,13 @@ flowchart LR
     Backend -->|SendEmailCommand| SES["Amazon SES"]
     Backend -->|Multer-S3 / PutObject| S3["Amazon S3"]
     Backend -->|HTTPS| APIGW["Amazon API Gateway"]
-    APIGW --> Lambda["AWS Lambda (Reportes PDF/CSV)"]
+    APIGW --> Lambda["AWS Lambda eventhub-event-report (CSV)"]
+    Lambda --> MongoDB
     Lambda --> S3
-    EventBridge["AWS EventBridge Scheduler (Cron)"] --> Lambda
+    EventBridge["AWS EventBridge Scheduler (diario 11:00 PM)"] --> DailyJob["AWS Lambda eventhub-daily-job"]
+    DailyJob --> MongoDB
+    DailyJob --> S3
+    DailyJob --> SES
 ```
 
 ---
@@ -134,7 +138,9 @@ Con el backend encendido, la documentación interactiva **OpenAPI 3.0 (Swagger U
 | Categorías     | `/api/categories` | CRUD de categorías de eventos                                                                                           |
 | Eventos        | `/api/events`     | Catálogo público, filtros avanzados, publicación, cancelación y carga de imágenes a S3                                  |
 | Reseñas        | `/api/reviews`    | Calificaciones, promedio por evento y moderación                                                                        |
-| Dashboard      | `/api/dashboard`  | Métricas de ocupación e ingresos para organizadores                                                                     |
+| Dashboard      | `/api/dashboard`  | Métricas de ocupación e ingresos para organizadores, reporte CSV por evento (Lambda) y reportes diarios del cron         |
+| Reservaciones  | `/api/bookings`   | Reserva atómica sin sobreventa, historial, detalle y cancelación con liberación de cupos                                |
+| Entradas       | `/api/tickets`    | Entradas digitales con QR firmado (HMAC) y validación en puerta de un solo uso                                          |
 
 ---
 
@@ -171,7 +177,13 @@ GOOGLE_CLIENT_ID=<client_id>.apps.googleusercontent.com
 
 # Entradas QR
 QR_SECRET=<secreto_hmac_para_qr>
+
+# Reportes serverless (salida ReportsApiUrl del despliegue SAM)
+REPORTS_LAMBDA_URL=https://<api-id>.execute-api.<region>.amazonaws.com/report
+LAMBDA_SHARED_SECRET=<mismo_valor_que_el_parametro_LambdaSharedSecret>
 ```
+
+> El usuario IAM del backend necesita, además de los permisos de imágenes, `s3:ListBucket` y `s3:GetObject` sobre el prefijo `reports/` para listar y descargar los reportes diarios.
 
 ### Frontend (`frontend/.env`)
 
@@ -234,7 +246,41 @@ _(Opcionalmente define `ADMIN_EMAIL`, `ADMIN_PASSWORD` y `ADMIN_NAME` en `backen
 ```bash
 cd backend
 npm test
+
+# Pruebas unitarias de las funciones serverless (node:test)
+cd ../serverless-reports
+npm install
+npm test
 ```
+
+### 5. Desplegar las funciones serverless (AWS SAM)
+
+La carpeta `serverless-reports/` es independiente del backend y contiene dos Lambdas definidas en `template.yaml`:
+
+| Función                 | Disparador                                      | Qué hace                                                                                                                                                                 |
+| :---------------------- | :---------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `eventhub-event-report` | API Gateway (HTTP API) `POST /report`           | Recibe `{ eventId }`, consulta MongoDB, genera el CSV del evento, lo guarda en `reports/events/` de S3 y devuelve una URL pre-firmada (15 min). Exige el header `x-lambda-secret`. |
+| `eventhub-daily-job`    | EventBridge Scheduler `cron(0 23 * * ? *)` (hora de Costa Rica) | Marca como `finished` los eventos terminados y completa sus reservaciones, envía recordatorios por SES de los eventos de las próximas 24 h y guarda el reporte diario de cada organizador en `reports/organizers/<id>/`, avisándole por correo. |
+
+Requisitos: [AWS CLI](https://aws.amazon.com/cli/) configurado y [AWS SAM CLI](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/install-sam-cli.html).
+
+```bash
+cd serverless-reports
+npm install
+sam build
+sam deploy --guided
+```
+
+`sam deploy --guided` pide los parámetros `MongoDbUri`, `LambdaSharedSecret`, `ReportsBucket`, `SesFromEmail`, `SesRegion` y `ClientUrl`. Al terminar muestra la salida `ReportsApiUrl`, que va en `REPORTS_LAMBDA_URL` del backend. En MongoDB Atlas hay que permitir el acceso de red desde Lambda (por ejemplo `0.0.0.0/0`, usando un usuario de base de datos con permisos solo sobre `eventhub`).
+
+Para probar el cron sin esperar a las 11:00 PM:
+
+```bash
+aws lambda invoke --function-name eventhub-daily-job salida.json
+sam logs -n DailyJobFunction --tail
+```
+
+Las ejecuciones automáticas quedan registradas en CloudWatch Logs con la línea `Daily job EventHub: {...}`.
 
 ---
 
@@ -244,4 +290,4 @@ npm test
 - **Google OAuth 2.0 (`google-auth-library`):** Verificación criptográfica de `idToken` emitidos por Google Identity Services.
 - **Amazon SES (`@aws-sdk/client-ses`):** Envío transaccional real de correos de verificación, recuperación de contraseña y confirmaciones.
 - **Amazon S3 (`@aws-sdk/client-s3` + `multer-s3`):** Almacenamiento externo de imágenes de eventos y reportes generados.
-- **AWS Lambda + API Gateway + EventBridge Scheduler:** Procesamiento serverless de reportes y ejecución automática de tareas programadas.
+- **AWS Lambda + API Gateway + EventBridge Scheduler (`serverless-reports/`):** Generación de reportes CSV por evento bajo demanda (el backend llama a API Gateway con un secreto compartido) y cron diario que finaliza eventos, envía recordatorios y genera los reportes diarios de los organizadores.

@@ -55,6 +55,11 @@ const bookingSchema = new mongoose.Schema(
       maxLength: [300, "El motivo de cancelación no puede exceder los 300 caracteres"],
       default: null,
     },
+    // Lo marca el cron diario al enviar el recordatorio del evento (evita duplicados)
+    reminderSentAt: {
+      type: Date,
+      default: null,
+    },
   },
   {
     timestamps: true,

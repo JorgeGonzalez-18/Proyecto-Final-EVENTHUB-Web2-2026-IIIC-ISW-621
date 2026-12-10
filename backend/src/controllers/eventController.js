@@ -31,8 +31,10 @@ exports.publishEvent = async (req, res) => {
 };
 
 exports.cancelEvent = async (req, res) => {
-  const event = await eventService.cancelEvent(req.params.id, req.user);
-  return res.status(200).json({ message: "Evento cancelado exitosamente", event });
+  const { event, cancelledBookings } = await eventService.cancelEvent(req.params.id, req.user);
+  return res
+    .status(200)
+    .json({ message: "Evento cancelado exitosamente", event, cancelledBookings });
 };
 
 exports.uploadEventImages = async (req, res) => {

@@ -182,13 +182,6 @@
                   >
                     Editar
                   </NuxtLink>
-                                    <NuxtLink
-                    :to="`/organizer/events/${ev._id}/edit`"
-                    class="text-xs text-indigo-600 font-medium hover:underline"
-                  >
-                    Editar
-                  </NuxtLink>
-                  <!-- AGREGA EL BOTÓN AQUÍ 👇 -->
                   <button
                     type="button"
                     :disabled="downloadingReportId === ev._id"
@@ -198,11 +191,52 @@
                     {{ downloadingReportId === ev._id ? "Generando..." : "Reporte CSV" }}
                   </button>
                 </td>
-                </td>
               </tr>
             </tbody>
           </table>
         </div>
+        <p v-if="reportError" class="text-sm text-red-600">{{ reportError }}</p>
+      </section>
+
+      <!-- Reportes diarios generados por el cron (EventBridge + Lambda) -->
+      <section class="bg-white rounded-2xl border border-slate-200 p-6 space-y-4 shadow-sm">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="text-lg font-bold text-slate-900">Reportes diarios</h2>
+          <button
+            type="button"
+            class="text-xs text-indigo-600 font-medium hover:underline disabled:opacity-50"
+            :disabled="loadingReports"
+            @click="fetchDailyReports"
+          >
+            {{ loadingReports ? "Actualizando..." : "Actualizar" }}
+          </button>
+        </div>
+        <p class="text-xs text-slate-500">
+          Se generan automáticamente todos los días a las 11:00 PM y también te llegan por correo.
+        </p>
+
+        <p v-if="dailyReportsError" class="text-sm text-red-600">{{ dailyReportsError }}</p>
+        <div v-else-if="dailyReports.length === 0" class="text-sm text-slate-500">
+          Aún no se ha generado ningún reporte diario.
+        </div>
+        <ul v-else class="divide-y divide-slate-100">
+          <li
+            v-for="report in dailyReports"
+            :key="report.key"
+            class="py-2 flex items-center justify-between gap-4 text-sm"
+          >
+            <span class="text-slate-700">
+              {{ report.fileName }}
+              <span class="text-xs text-slate-400">· {{ formatDate(report.generatedAt) }}</span>
+            </span>
+            <a
+              :href="report.downloadUrl"
+              class="text-xs text-emerald-600 font-medium hover:underline"
+            >
+              Descargar CSV
+            </a>
+          </li>
+        </ul>
       </section>
     </template>
   </div>
@@ -219,6 +253,17 @@ const myEvents = ref<any[]>([]);
 const loading = ref(true);
 const errorMsg = ref("");
 const downloadingReportId = ref<string | null>(null);
+const reportError = ref("");
+
+interface DailyReport {
+  key: string;
+  fileName: string;
+  generatedAt: string;
+  downloadUrl: string;
+}
+const dailyReports = ref<DailyReport[]>([]);
+const loadingReports = ref(false);
+const dailyReportsError = ref("");
 
 const formatDate = (isoDate: string) => {
   return new Date(isoDate).toLocaleDateString("es-CR", {
@@ -246,23 +291,42 @@ const fetchDashboard = async () => {
     loading.value = false;
   }
 };
+
+const fetchDailyReports = async () => {
+  loadingReports.value = true;
+  dailyReportsError.value = "";
+  try {
+    const res = await request<{ reports: DailyReport[] }>("/dashboard/organizer/reports");
+    dailyReports.value = res.reports || [];
+  } catch (err: any) {
+    dailyReportsError.value = err?.data?.error || "No se pudieron cargar los reportes diarios.";
+  } finally {
+    loadingReports.value = false;
+  }
+};
+
+// Se usa un error propio: errorMsg reemplaza todo el dashboard
 const downloadReport = async (eventId: string) => {
   downloadingReportId.value = eventId;
-  errorMsg.value = "";
+  reportError.value = "";
   try {
     const res = await request<{ downloadUrl: string }>(
       `/dashboard/organizer/events/${eventId}/report`,
       { method: "POST" }
     );
     if (res.downloadUrl) {
-      window.open(res.downloadUrl, "_blank");
+      // Navegación directa: window.open después de un await lo bloquean los navegadores
+      window.location.href = res.downloadUrl;
     }
   } catch (err: any) {
-    errorMsg.value = err?.data?.error || "No se pudo generar el reporte.";
+    reportError.value = err?.data?.error || "No se pudo generar el reporte.";
   } finally {
     downloadingReportId.value = null;
   }
 };
 
-onMounted(fetchDashboard);
+onMounted(() => {
+  fetchDashboard();
+  fetchDailyReports();
+});
 </script>

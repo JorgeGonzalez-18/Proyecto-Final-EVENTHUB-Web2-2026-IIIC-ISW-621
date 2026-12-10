@@ -142,10 +142,31 @@ const sendBookingCancellationEmail = async (user, event) => {
     });
 };
 
+/**
+ * Avisa al asistente que el organizador canceló el evento (RF-10)
+ */
+const sendEventCancelledEmail = async (user, event) => {
+    const html = `
+    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e5e7eb; border-radius: 8px;">
+      <h2 style="color: #dc2626;">Evento cancelado</h2>
+      <p style="color: #4b5563;">Hola ${user.name}, lamentamos informarte que el evento <strong>${event.title}</strong> fue cancelado por el organizador.</p>
+      <p style="color: #4b5563;">Tu reservación y tus entradas fueron anuladas automáticamente.</p>
+    </div>
+  `;
+
+    return await sendEmail({
+        to: user.email,
+        subject: `Evento cancelado: ${event.title} - EventHub`,
+        html,
+        text: `Hola ${user.name}, el evento ${event.title} fue cancelado. Tu reservación y entradas fueron anuladas.`,
+    });
+};
+
 module.exports = {
     sendEmail,
     sendVerificationEmail,
     sendPasswordResetEmail,
     sendBookingConfirmationEmail,
     sendBookingCancellationEmail,
+    sendEventCancelledEmail,
 };

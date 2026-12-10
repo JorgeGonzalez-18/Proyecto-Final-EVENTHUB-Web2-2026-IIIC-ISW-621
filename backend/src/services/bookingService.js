@@ -9,6 +9,7 @@ const User = require("../models/User");
 const {
   sendBookingConfirmationEmail,
   sendBookingCancellationEmail,
+  sendEventCancelledEmail,
 } = require("./emailService");
 // Un asistente no puede cancelar a menos de estas horas del inicio del evento
 const CANCELLATION_DEADLINE_HOURS = 24;
@@ -222,6 +223,52 @@ const cancelBooking = async (bookingId, user, reason = null) => {
   return cancelled;
 };
 
+// Cuando el organizador cancela un evento: anula todas sus reservaciones confirmadas,
+// invalida las entradas, devuelve los cupos y avisa a cada asistente.
+// Cada reservación se cancela con su propio filtro atómico (status "confirmed"),
+// así una cancelación simultánea del asistente no libera los cupos dos veces.
+const cancelEventBookings = async (event, reason = "Evento cancelado por el organizador") => {
+  const bookings = await Booking.find({ event: event._id, status: "confirmed" }).populate(
+    "user",
+    "name email"
+  );
+
+  const cancelledBookings = [];
+  let releasedSpots = 0;
+
+  for (const booking of bookings) {
+    const cancelled = await Booking.findOneAndUpdate(
+      { _id: booking._id, status: "confirmed" },
+      { status: "cancelled", cancelledAt: new Date(), cancellationReason: reason },
+      { returnDocument: "after" }
+    );
+    if (!cancelled) continue;
+
+    releasedSpots += cancelled.quantity;
+    cancelledBookings.push(booking);
+  }
+
+  if (cancelledBookings.length > 0) {
+    await Ticket.updateMany(
+      { booking: { $in: cancelledBookings.map((b) => b._id) }, status: "valid" },
+      { status: "cancelled" }
+    );
+    await Event.updateOne({ _id: event._id }, { $inc: { availableSpots: releasedSpots } });
+  }
+
+  await Promise.allSettled(
+    cancelledBookings
+      .filter((b) => b.user)
+      .map((b) =>
+        sendEventCancelledEmail(b.user, event).catch((emailErr) => {
+          console.warn("No se pudo enviar aviso de evento cancelado:", emailErr.message);
+        })
+      )
+  );
+
+  return { cancelledBookings: cancelledBookings.length, releasedSpots };
+};
+
 // Historial de reservaciones del asistente (paginado, filtro opcional por estado)
 const getMyBookings = async (userId, queryParams) => {
   const baseFilter = { user: userId };
@@ -293,6 +340,7 @@ module.exports = {
   CANCELLATION_DEADLINE_HOURS,
   createBooking,
   cancelBooking,
+  cancelEventBookings,
   getMyBookings,
   getBookingById,
   getEventBookings,

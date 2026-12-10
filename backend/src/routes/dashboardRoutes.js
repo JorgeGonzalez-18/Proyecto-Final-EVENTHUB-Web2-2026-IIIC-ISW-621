@@ -23,5 +23,11 @@ router.post(
   authorize("organizer", "admin"),
   dashboardController.generateEventReport
 );
+router.get(
+  "/organizer/reports",
+  authenticate,
+  authorize("organizer", "admin"),
+  dashboardController.listMyReports
+);
 
 module.exports = router;
