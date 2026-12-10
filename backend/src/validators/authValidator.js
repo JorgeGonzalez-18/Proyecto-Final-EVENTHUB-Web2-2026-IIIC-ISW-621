@@ -68,10 +68,19 @@ const resetPasswordSchema = z.object({
     }),
 });
 
+const googleAuthSchema = z.object({
+    body: z.object({
+        idToken: z
+            .string({ error: "El idToken de Google es obligatorio" })
+            .min(1, "El idToken de Google es obligatorio"),
+    }),
+});
+
 module.exports = {
     registerSchema,
     loginSchema,
     refreshTokenSchema,
     forgotPasswordSchema,
     resetPasswordSchema,
+    googleAuthSchema,
 };

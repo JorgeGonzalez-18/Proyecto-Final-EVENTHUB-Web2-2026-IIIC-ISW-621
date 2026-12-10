@@ -1,3 +1,6 @@
+const { OAuth2Client } = require("google-auth-library");
+const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
+
 const User = require("../models/User");
 const { createError } = require("../middlewares/errorHandler");
 const {
@@ -206,6 +209,61 @@ const resetPassword = async (rawToken, newPassword) => {
     return { message: "Contraseña restablecida correctamente" };
 };
 
+const loginWithGoogle = async (idToken) => {
+    if (!process.env.GOOGLE_CLIENT_ID) {
+        throw createError(500, "GOOGLE_CLIENT_ID no está configurado en el servidor");
+    }
+
+    let ticket;
+    try {
+        ticket = await googleClient.verifyIdToken({
+            idToken,
+            audience: process.env.GOOGLE_CLIENT_ID,
+        });
+    } catch (err) {
+        throw createError(401, "Token de Google inválido o expirado");
+    }
+
+    const payload = ticket.getPayload();
+    const { sub: googleId, email, name, picture } = payload;
+
+    if (!email) {
+        throw createError(400, "La cuenta de Google no proporcionó un correo válido");
+    }
+
+    let user = await User.findOne({ email: email.toLowerCase() }).select("+refreshTokens");
+
+    if (!user) {
+        // Primera vez que entra con Google: creamos su cuenta
+        user = await User.create({
+            name: name || email.split("@")[0],
+            email: email.toLowerCase(),
+            authProvider: "google",
+            googleId,
+            avatar: picture || null,
+            isEmailVerified: true, // Google ya verificó el correo
+            role: "attendee",
+        });
+    } else if (!user.googleId) {
+        // Ya existía cuenta local con ese correo: la vinculamos con Google
+        user.googleId = googleId;
+        user.isEmailVerified = true;
+        if (!user.avatar && picture) user.avatar = picture;
+    }
+
+    const accessToken = generateAccessToken(user);
+    const refreshToken = generateRefreshToken(user);
+
+    user.refreshTokens = [...(user.refreshTokens || []).slice(-4), refreshToken];
+    await user.save();
+
+    return {
+        user,
+        accessToken,
+        refreshToken,
+    };
+};
+
 module.exports = {
     register,
     verifyEmail,
@@ -215,4 +273,5 @@ module.exports = {
     logout,
     forgotPassword,
     resetPassword,
+    loginWithGoogle,
 };
