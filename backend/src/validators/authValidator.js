@@ -16,12 +16,6 @@ const registerSchema = z.object({
             .string({ error: "La contraseña es obligatoria" })
             .min(6, "La contraseña debe tener al menos 6 caracteres")
             .max(100, "La contraseña es demasiado larga"),
-        role: z
-            .enum(["attendee", "organizer"], {
-                error: "En el registro público solo se permite rol attendee u organizer",
-            })
-            .optional()
-            .default("attendee"),
     }),
 });
 
