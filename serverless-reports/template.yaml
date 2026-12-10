@@ -1,0 +1,104 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: EventHub - Reportes serverless (Lambda + API Gateway + EventBridge Scheduler)
+
+Parameters:
+  MongoDbUri:
+    Type: String
+    NoEcho: true
+    Description: Cadena de conexión de MongoDB Atlas
+  LambdaSharedSecret:
+    Type: String
+    NoEcho: true
+    Description: Secreto compartido con el backend (header x-lambda-secret)
+  ReportsBucket:
+    Type: String
+    Description: Bucket S3 donde se guardan los reportes (el mismo de las imágenes)
+  SesFromEmail:
+    Type: String
+    Description: Remitente verificado en Amazon SES
+  SesRegion:
+    Type: String
+    Default: us-east-2
+  ClientUrl:
+    Type: String
+    Default: http://localhost:3001
+    Description: URL pública del frontend (para los enlaces de los correos)
+  ScheduleTimezone:
+    Type: String
+    Default: America/Costa_Rica
+
+Globals:
+  Function:
+    Runtime: nodejs20.x
+    MemorySize: 256
+    Architectures: [x86_64]
+    Environment:
+      Variables:
+        MONGODB_URI: !Ref MongoDbUri
+        AWS_S3_BUCKET: !Ref ReportsBucket
+
+Resources:
+  ReportsHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: $default
+
+  # RC-01 / RC-02: genera el reporte CSV de un evento bajo demanda
+  EventReportFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: eventhub-event-report
+      Handler: index.handler
+      CodeUri: .
+      Timeout: 30
+      Environment:
+        Variables:
+          LAMBDA_SHARED_SECRET: !Ref LambdaSharedSecret
+      Policies:
+        - S3CrudPolicy:
+            BucketName: !Ref ReportsBucket
+      Events:
+        GenerateReport:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ReportsHttpApi
+            Path: /report
+            Method: POST
+
+  # RC-04: cron diario a las 11:00 PM
+  DailyJobFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: eventhub-daily-job
+      Handler: dailyJob.handler
+      CodeUri: .
+      Timeout: 300
+      Environment:
+        Variables:
+          SES_FROM_EMAIL: !Ref SesFromEmail
+          SES_REGION: !Ref SesRegion
+          CLIENT_URL: !Ref ClientUrl
+      Policies:
+        - S3CrudPolicy:
+            BucketName: !Ref ReportsBucket
+        - Statement:
+            - Effect: Allow
+              Action: [ses:SendEmail, ses:SendRawEmail]
+              Resource: "*"
+      Events:
+        DailySchedule:
+          Type: ScheduleV2
+          Properties:
+            Name: eventhub-daily-job-2300
+            ScheduleExpression: cron(0 23 * * ? *)
+            ScheduleExpressionTimezone: !Ref ScheduleTimezone
+            RetryPolicy:
+              MaximumRetryAttempts: 2
+
+Outputs:
+  ReportsApiUrl:
+    Description: Valor para REPORTS_LAMBDA_URL en el backend
+    Value: !Sub "https://${ReportsHttpApi}.execute-api.${AWS::Region}.amazonaws.com/report"
+  DailyJobFunctionName:
+    Value: !Ref DailyJobFunction

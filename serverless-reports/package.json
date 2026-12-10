@@ -1,15 +1,16 @@
 {
   "name": "serverless-reports",
   "version": "1.0.0",
-  "description": "",
+  "description": "Lambdas de EventHub: reporte CSV por evento (API Gateway) y cron diario (EventBridge Scheduler)",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --test \"tests/**/*.test.js\""
   },
   "keywords": [],
   "type": "commonjs",
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1189.0",
+    "@aws-sdk/client-ses": "^3.1189.0",
     "@aws-sdk/s3-request-presigner": "^3.1189.0",
     "mongodb": "^7.10.0"
   }

@@ -5,6 +5,10 @@ const { paginate } = require("../middlewares/queryHelper");
 const { createError } = require("../middlewares/errorHandler");
 const { verifyTicketCode } = require("../utils/ticketCode");
 
+// Si el evento no tiene endDate, las entradas sirven hasta 12 horas después del inicio
+// (mismo criterio que usa el cron diario para marcar eventos como finalizados)
+const DEFAULT_EVENT_DURATION_HOURS = 12;
+
 const getMyTickets = async (userId, queryParams) => {
     const baseFilter = { user: userId };
     if (queryParams.status && ["valid", "used", "cancelled"].includes(queryParams.status)) {
@@ -63,10 +67,10 @@ const validateTicket = async (code, validatorUser) => {
     // 2. Buscar entrada y evento asociado
     const ticket = await Ticket.findOne({ code }).populate(
         "event",
-        "title date organizer status"
+        "title date endDate organizer status"
     );
 
-    if (!ticket) {
+    if (!ticket || !ticket.event) {
         throw createError(404, "Entrada no encontrada en el sistema");
     }
 
@@ -83,6 +87,14 @@ const validateTicket = async (code, validatorUser) => {
 
     if (ticket.event.status === "cancelled") {
         throw createError(400, "El evento fue cancelado; la entrada no es válida");
+    }
+
+    // Una entrada solo sirve mientras el evento no haya terminado
+    const eventEnd =
+        ticket.event.endDate ||
+        new Date(ticket.event.date.getTime() + DEFAULT_EVENT_DURATION_HOURS * 60 * 60 * 1000);
+    if (ticket.event.status === "finished" || eventEnd < new Date()) {
+        throw createError(400, "El evento ya finalizó; la entrada no puede utilizarse");
     }
 
     // 4. Actualización atómica: solo pasa a 'used' si actualmente está 'valid'

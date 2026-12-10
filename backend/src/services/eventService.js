@@ -4,6 +4,7 @@ const Category = require("../models/Category");
 const { paginate } = require("../middlewares/queryHelper");
 const { createError } = require("../middlewares/errorHandler");
 const { deleteFromS3, getPublicFileUrl } = require("../config/s3");
+const bookingService = require("./bookingService");
 
 // Helper interno: verifica que el usuario sea el dueño del evento o administrador
 const assertOwnershipOrAdmin = (event, user) => {
@@ -157,8 +158,40 @@ const getOrganizerEvents = async (organizerId, queryParams) => {
   });
 };
 
+// Cambia la capacidad con una sola operación atómica.
+// Se usa $inc sobre capacity y availableSpots con el mismo delta, de modo que las
+// reservaciones que entren al mismo tiempo no se pierdan (un save() con el valor
+// leído antes podría sobrescribir el descuento de otra reservación y causar sobreventa).
+// El filtro exige que availableSpots + delta no quede negativo.
+const updateCapacityAtomically = async (event, newCapacity) => {
+  const delta = newCapacity - event.capacity;
+  if (delta === 0) return;
+
+  const updated = await Event.findOneAndUpdate(
+    {
+      _id: event._id,
+      capacity: event.capacity,
+      availableSpots: { $gte: -delta },
+    },
+    { $inc: { capacity: delta, availableSpots: delta } },
+    { returnDocument: "after" }
+  );
+
+  if (updated) return;
+
+  const fresh = await Event.findById(event._id).select("capacity availableSpots");
+  if (fresh && fresh.capacity !== event.capacity) {
+    throw createError(409, "La capacidad del evento cambió mientras se editaba, intente de nuevo");
+  }
+  const reservedSpots = fresh ? fresh.capacity - fresh.availableSpots : 0;
+  throw createError(
+    400,
+    `La capacidad no puede ser menor a los espacios ya reservados (${reservedSpots})`
+  );
+};
+
 const updateEvent = async (id, data, user) => {
-  const event = await Event.findById(id);
+  let event = await Event.findById(id);
   if (!event) {
     throw createError(404, "Evento no encontrado");
   }
@@ -169,39 +202,37 @@ const updateEvent = async (id, data, user) => {
     throw createError(400, `No se puede editar un evento en estado "${event.status}"`);
   }
 
-  // Si cambia la categoría, validar que exista y esté activa
+  // 1. Validaciones previas (no escriben nada)
   if (data.category) {
     const category = await Category.findById(data.category);
     if (!category || !category.isActive) {
       throw createError(404, "La categoría seleccionada no existe o está inactiva");
     }
-    event.category = data.category;
   }
 
-  // Si cambia la fecha, validar que sea futura
-  if (data.date) {
-    const newDate = new Date(data.date);
-    if (newDate <= new Date()) {
-      throw createError(400, "La fecha del evento debe ser futura");
-    }
-    event.date = newDate;
+  if (data.date && new Date(data.date) <= new Date()) {
+    throw createError(400, "La fecha del evento debe ser futura");
   }
 
+  const effectiveDate = data.date ? new Date(data.date) : event.date;
+  const effectiveEndDate =
+    data.endDate !== undefined ? (data.endDate ? new Date(data.endDate) : null) : event.endDate;
+  if (effectiveEndDate && effectiveEndDate < effectiveDate) {
+    throw createError(400, "La fecha de finalización no puede ser anterior a la de inicio");
+  }
+
+  // 2. Capacidad: operación atómica independiente del resto de campos
+  if (data.capacity !== undefined) {
+    await updateCapacityAtomically(event, data.capacity);
+    // Se recarga para que save() no reescriba capacity/availableSpots con valores viejos
+    event = await Event.findById(id);
+  }
+
+  // 3. Resto de campos (save() solo envía los campos modificados)
+  if (data.category) event.category = data.category;
+  if (data.date) event.date = new Date(data.date);
   if (data.endDate !== undefined) {
     event.endDate = data.endDate ? new Date(data.endDate) : null;
-  }
-
-  // Si cambia la capacidad, proteger los cupos ya reservados
-  if (data.capacity !== undefined) {
-    const reservedSpots = event.capacity - event.availableSpots;
-    if (data.capacity < reservedSpots) {
-      throw createError(
-        400,
-        `La capacidad no puede ser menor a los espacios ya reservados (${reservedSpots})`
-      );
-    }
-    event.capacity = data.capacity;
-    event.availableSpots = data.capacity - reservedSpots;
   }
 
   if (data.title !== undefined) event.title = data.title;
@@ -250,9 +281,21 @@ const cancelEvent = async (id, user) => {
     throw createError(400, `El evento ya está en estado "${event.status}"`);
   }
 
-  event.status = "cancelled";
-  await event.save();
-  return event;
+  // Cambio de estado atómico: a partir de aquí ninguna reservación nueva puede
+  // entrar, porque createBooking exige status "published" en el mismo filtro
+  const cancelled = await Event.findOneAndUpdate(
+    { _id: event._id, status: { $nin: ["cancelled", "finished"] } },
+    { status: "cancelled" },
+    { returnDocument: "after" }
+  );
+  if (!cancelled) {
+    throw createError(409, "El evento cambió de estado mientras se cancelaba");
+  }
+
+  const { cancelledBookings } = await bookingService.cancelEventBookings(cancelled);
+
+  const updated = await Event.findById(event._id);
+  return { event: updated, cancelledBookings };
 };
 
 // Helper interno para limpiar archivos subidos a S3 si falla una validación
