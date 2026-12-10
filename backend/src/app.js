@@ -12,6 +12,8 @@ const adminRoutes = require("./routes/adminRoutes");
 const app = express();
 const swaggerUi = require("swagger-ui-express");
 const swaggerSpec = require("./config/swagger");
+const bookingRoutes = require("./routes/bookingRoutes");
+const ticketRoutes = require("./routes/ticketRoutes");
 //Middlewares de seguridad
 app.use(helmet());
 app.use(
@@ -49,7 +51,8 @@ app.use("/api/reviews", reviewRoutes);
 app.use("/api/dashboard", dashboardRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/admin", adminRoutes);
-
+app.use("/api/bookings", bookingRoutes);
+app.use("/api/tickets", ticketRoutes);
 
 
 //Middleware centralizado de errores
