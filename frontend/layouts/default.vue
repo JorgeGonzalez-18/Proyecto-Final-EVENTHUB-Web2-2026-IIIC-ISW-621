@@ -16,6 +16,18 @@
             class="hidden sm:flex items-center gap-4 text-sm font-medium text-slate-600"
           >
             <NuxtLink to="/" class="hover:text-indigo-600">Eventos</NuxtLink>
+            <NuxtLink v-if="user" to="/bookings" class="hover:text-indigo-600">
+              Mis Entradas
+            </NuxtLink>
+            <NuxtLink
+              v-if="
+                user && (user.role === 'organizer' || user.role === 'admin')
+              "
+              to="/organizer/scanner"
+              class="hover:text-indigo-600"
+            >
+              Validar QR
+            </NuxtLink>
             <NuxtLink
               v-if="
                 user && (user.role === 'organizer' || user.role === 'admin')
