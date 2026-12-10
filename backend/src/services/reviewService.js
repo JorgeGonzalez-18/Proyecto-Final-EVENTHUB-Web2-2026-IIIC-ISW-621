@@ -1,6 +1,7 @@
 const mongoose = require("mongoose");
 const Review = require("../models/Review");
 const Event = require("../models/Event");
+const Booking = require("../models/Booking");
 const { paginate } = require("../middlewares/queryHelper");
 const { createError } = require("../middlewares/errorHandler");
 
@@ -32,18 +33,12 @@ const recalculateEventRating = async (eventId) => {
   }
 };
 
-// Valida que el usuario tenga una reserva válida en el evento (se activa automáticamente con el modelo Booking de Alejandro)
+// Valida que el usuario tenga una reservación confirmada o completada en el evento
 const verifyUserAttendedEvent = async (eventId, userId) => {
-  if (!mongoose.models.Booking) {
-    // En el Commit 9 conectaremos directamente el modelo Booking cuando esté en main
-    return true;
-  }
-
-  const Booking = mongoose.models.Booking;
   const booking = await Booking.findOne({
     event: eventId,
     user: userId,
-    status: { $in: ["confirmed", "completed", "checked_in"] },
+    status: { $in: ["confirmed", "completed"] },
   });
 
   if (!booking) {

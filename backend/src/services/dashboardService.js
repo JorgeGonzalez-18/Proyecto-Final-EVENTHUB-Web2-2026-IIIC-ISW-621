@@ -1,6 +1,7 @@
 const mongoose = require("mongoose");
 const Event = require("../models/Event");
 const Review = require("../models/Review");
+const Booking = require("../models/Booking");
 const { createError } = require("../middlewares/errorHandler");
 
 const getOrganizerSummary = async (organizerId) => {
@@ -175,17 +176,28 @@ const getOrganizerSummary = async (organizerId) => {
     { $sort: { eventsCount: -1 } },
   ]);
 
-  // 4. Si ya existe el modelo Booking, sumar conteo real de reservaciones
-  let bookingsSummary = null;
-  if (mongoose.models.Booking) {
-    const Booking = mongoose.models.Booking;
-    const organizerEventIds = await Event.find({ organizer: orgObjectId }).distinct("_id");
-    bookingsSummary = await Booking.aggregate([
-      { $match: { event: { $in: organizerEventIds } } },
-      { $group: { _id: "$status", count: { $sum: 1 } } },
-      { $project: { _id: 0, status: "$_id", count: 1 } },
-    ]);
-  }
+  // 4. Estadísticas reales de reservaciones agrupadas por estado (desde Booking)
+  const organizerEventIds = await Event.find({ organizer: orgObjectId }).distinct("_id");
+  const bookingsSummary = await Booking.aggregate([
+    { $match: { event: { $in: organizerEventIds } } },
+    {
+      $group: {
+        _id: "$status",
+        bookingsCount: { $sum: 1 },
+        totalTickets: { $sum: "$quantity" },
+        totalRevenue: { $sum: "$totalPrice" },
+      },
+    },
+    {
+      $project: {
+        _id: 0,
+        status: "$_id",
+        bookingsCount: 1,
+        totalTickets: 1,
+        totalRevenue: { $round: ["$totalRevenue", 2] },
+      },
+    },
+  ]);
 
   return {
     overview: summaryStats || {
