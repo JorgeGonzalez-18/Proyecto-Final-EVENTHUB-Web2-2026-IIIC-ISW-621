@@ -1,6 +1,9 @@
 <template>
   <div class="space-y-8">
-    <NuxtLink to="/" class="inline-flex items-center text-sm text-indigo-600 hover:underline">
+    <NuxtLink
+      to="/"
+      class="inline-flex items-center text-sm text-indigo-600 hover:underline"
+    >
       ← Volver al catálogo
     </NuxtLink>
 
@@ -36,20 +39,33 @@
           </div>
 
           <!-- Miniaturas de galería S3 -->
-          <div v-if="allImages.length > 1" class="flex gap-3 overflow-x-auto pb-1">
+          <div
+            v-if="allImages.length > 1"
+            class="flex gap-3 overflow-x-auto pb-1"
+          >
             <button
               v-for="(img, idx) in allImages"
               :key="idx"
               type="button"
               @click="activeImage = img.url"
               class="w-20 h-16 rounded-lg overflow-hidden border-2 shrink-0 transition"
-              :class="activeImage === img.url ? 'border-indigo-600' : 'border-transparent opacity-75 hover:opacity-100'"
+              :class="
+                activeImage === img.url
+                  ? 'border-indigo-600'
+                  : 'border-transparent opacity-75 hover:opacity-100'
+              "
             >
-              <img :src="img.url" :alt="`Foto ${idx + 1}`" class="w-full h-full object-cover" />
+              <img
+                :src="img.url"
+                :alt="`Foto ${idx + 1}`"
+                class="w-full h-full object-cover"
+              />
             </button>
           </div>
 
-          <div class="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
+          <div
+            class="bg-white rounded-2xl border border-slate-200 p-6 space-y-4"
+          >
             <div class="flex flex-wrap items-center gap-2">
               <span
                 v-if="event.category?.name"
@@ -57,12 +73,16 @@
               >
                 {{ event.category.name }}
               </span>
-              <span class="text-xs px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 uppercase">
+              <span
+                class="text-xs px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 uppercase"
+              >
                 {{ event.status }}
               </span>
             </div>
 
-            <h1 class="text-2xl sm:text-3xl font-bold text-slate-900">{{ event.title }}</h1>
+            <h1 class="text-2xl sm:text-3xl font-bold text-slate-900">
+              {{ event.title }}
+            </h1>
             <p class="text-slate-600 whitespace-pre-line leading-relaxed">
               {{ event.description }}
             </p>
@@ -70,15 +90,21 @@
         </div>
 
         <!-- Columna derecha: Ficha rápida -->
-        <aside class="bg-white rounded-2xl border border-slate-200 p-6 h-fit space-y-5 shadow-sm">
+        <aside
+          class="bg-white rounded-2xl border border-slate-200 p-6 h-fit space-y-5 shadow-sm"
+        >
           <div>
-            <p class="text-xs text-slate-500 uppercase font-semibold">Precio de entrada</p>
+            <p class="text-xs text-slate-500 uppercase font-semibold">
+              Precio de entrada
+            </p>
             <p class="text-3xl font-bold text-indigo-600 mt-1">
               {{ event.price === 0 ? "Gratis" : `$${event.price}` }}
             </p>
           </div>
 
-          <div class="space-y-2 text-sm text-slate-600 border-t border-slate-100 pt-4">
+          <div
+            class="space-y-2 text-sm text-slate-600 border-t border-slate-100 pt-4"
+          >
             <p><strong>📅 Fecha:</strong> {{ formatDate(event.date) }}</p>
             <p><strong>📍 Ubicación:</strong> {{ event.location }}</p>
             <p v-if="event.organizer?.name">
@@ -98,10 +124,14 @@
                 :style="{ width: `${occupancyPercent}%` }"
               />
             </div>
-            <p class="text-xs text-slate-500">{{ occupancyPercent }}% ocupado</p>
+            <p class="text-xs text-slate-500">
+              {{ occupancyPercent }}% ocupado
+            </p>
           </div>
 
-          <div class="pt-2 border-t border-slate-100 flex items-center justify-between">
+          <div
+            class="pt-2 border-t border-slate-100 flex items-center justify-between"
+          >
             <div class="flex items-center gap-1.5">
               <StarRating :model-value="reviewSummary.averageRating" />
               <span class="text-sm font-semibold text-slate-800">
@@ -112,17 +142,76 @@
               {{ reviewSummary.ratingsCount }} reseña(s)
             </span>
           </div>
+          <!-- Formulario de Reservación -->
+          <div class="pt-4 border-t border-slate-100 space-y-3">
+            <div
+              v-if="bookingError"
+              class="bg-red-50 border border-red-200 text-red-700 rounded-lg p-2.5 text-xs"
+            >
+              {{ bookingError }}
+            </div>
+            <div
+              v-if="bookingSuccess"
+              class="bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-lg p-3 text-xs space-y-2"
+            >
+              <p>{{ bookingSuccess }}</p>
+              <NuxtLink
+                to="/bookings"
+                class="inline-block font-semibold underline"
+              >
+                Ver mis entradas y códigos QR →
+              </NuxtLink>
+            </div>
+
+            <template
+              v-if="event.status === 'published' && event.availableSpots > 0"
+            >
+              <div class="flex items-center justify-between gap-3">
+                <label class="text-xs font-medium text-slate-700"
+                  >Cantidad:</label
+                >
+                <input
+                  v-model.number="bookingQty"
+                  type="number"
+                  min="1"
+                  :max="Math.min(10, event.availableSpots)"
+                  class="w-20 rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm text-center"
+                />
+              </div>
+              <button
+                type="button"
+                :disabled="bookingLoading"
+                class="w-full py-2.5 rounded-lg bg-indigo-600 text-white font-medium text-sm hover:bg-indigo-700 disabled:opacity-50"
+                @click="handleBooking"
+              >
+                {{ bookingLoading ? "Procesando..." : "Reservar entradas" }}
+              </button>
+            </template>
+            <p v-else class="text-xs text-center text-slate-500 font-medium">
+              {{
+                event.availableSpots === 0
+                  ? "Evento agotado"
+                  : "No disponible para reservación"
+              }}
+            </p>
+          </div>
         </aside>
       </div>
 
       <!-- Sección de Reseñas y Calificaciones -->
-      <section class="bg-white rounded-2xl border border-slate-200 p-6 space-y-6">
+      <section
+        class="bg-white rounded-2xl border border-slate-200 p-6 space-y-6"
+      >
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="text-xl font-bold text-slate-900">Comentarios y Calificaciones</h2>
+          <h2 class="text-xl font-bold text-slate-900">
+            Comentarios y Calificaciones
+          </h2>
           <div class="flex items-center gap-2">
             <StarRating :model-value="reviewSummary.averageRating" />
             <span class="text-sm text-slate-600">
-              {{ reviewSummary.averageRating.toFixed(1) }} / 5 ({{ reviewSummary.ratingsCount }})
+              {{ reviewSummary.averageRating.toFixed(1) }} / 5 ({{
+                reviewSummary.ratingsCount
+              }})
             </span>
           </div>
         </div>
@@ -132,7 +221,9 @@
           @submit.prevent="submitReview"
           class="bg-slate-50 rounded-xl p-4 border border-slate-200 space-y-3"
         >
-          <p class="text-sm font-semibold text-slate-800">Deja tu calificación</p>
+          <p class="text-sm font-semibold text-slate-800">
+            Deja tu calificación
+          </p>
 
           <div class="flex items-center gap-2">
             <span class="text-xs text-slate-500">Tu puntuación:</span>
@@ -147,8 +238,12 @@
             required
           />
 
-          <p v-if="reviewError" class="text-xs text-red-600">{{ reviewError }}</p>
-          <p v-if="reviewSuccess" class="text-xs text-emerald-600">{{ reviewSuccess }}</p>
+          <p v-if="reviewError" class="text-xs text-red-600">
+            {{ reviewError }}
+          </p>
+          <p v-if="reviewSuccess" class="text-xs text-emerald-600">
+            {{ reviewSuccess }}
+          </p>
 
           <button
             type="submit"
@@ -165,7 +260,11 @@
         </div>
 
         <div v-else class="divide-y divide-slate-100">
-          <article v-for="rev in reviews" :key="rev._id" class="py-4 space-y-1.5">
+          <article
+            v-for="rev in reviews"
+            :key="rev._id"
+            class="py-4 space-y-1.5"
+          >
             <div class="flex items-center justify-between">
               <div class="flex items-center gap-2">
                 <span class="font-semibold text-sm text-slate-800">
@@ -173,7 +272,9 @@
                 </span>
                 <StarRating :model-value="rev.rating" />
               </div>
-              <span class="text-xs text-slate-400">{{ formatDate(rev.createdAt) }}</span>
+              <span class="text-xs text-slate-400">{{
+                formatDate(rev.createdAt)
+              }}</span>
             </div>
             <p class="text-sm text-slate-600">{{ rev.comment }}</p>
           </article>
@@ -229,7 +330,9 @@ const formatDate = (isoDate: string) => {
 
 const fetchReviews = async () => {
   try {
-    const res: any = await request(`/reviews/event/${route.params.id}?limit=20`);
+    const res: any = await request(
+      `/reviews/event/${route.params.id}?limit=20`,
+    );
     reviews.value = res.data || [];
     if (res.summary) {
       reviewSummary.value = res.summary;
@@ -272,9 +375,37 @@ const submitReview = async () => {
     await fetchReviews();
   } catch (err: any) {
     reviewError.value =
-      err?.data?.error || "No se pudo publicar la reseña (debes iniciar sesión y tener una reserva).";
+      err?.data?.error ||
+      "No se pudo publicar la reseña (debes iniciar sesión y tener una reserva).";
   } finally {
     submittingReview.value = false;
+  }
+};
+const bookingQty = ref(1);
+const bookingLoading = ref(false);
+const bookingError = ref("");
+const bookingSuccess = ref("");
+
+const handleBooking = async () => {
+  bookingError.value = "";
+  bookingSuccess.value = "";
+  bookingLoading.value = true;
+  try {
+    await request("/bookings", {
+      method: "POST",
+      body: {
+        eventId: route.params.id,
+        quantity: bookingQty.value,
+      },
+    });
+    bookingSuccess.value =
+      "¡Reservación confirmada! Tus entradas QR han sido generadas.";
+    await fetchEventDetail();
+  } catch (err: any) {
+    bookingError.value =
+      err?.data?.error || "Debes iniciar sesión para realizar una reservación.";
+  } finally {
+    bookingLoading.value = false;
   }
 };
 

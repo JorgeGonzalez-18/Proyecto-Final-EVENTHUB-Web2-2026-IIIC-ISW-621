@@ -5,7 +5,11 @@ const Event = require("../models/Event");
 const { paginate } = require("../middlewares/queryHelper");
 const { createError } = require("../middlewares/errorHandler");
 const { generateTicketCode } = require("../utils/ticketCode");
-
+const User = require("../models/User");
+const {
+  sendBookingConfirmationEmail,
+  sendBookingCancellationEmail,
+} = require("./emailService");
 // Un asistente no puede cancelar a menos de estas horas del inicio del evento
 const CANCELLATION_DEADLINE_HOURS = 24;
 
@@ -71,7 +75,7 @@ const createBooking = async (eventId, quantity, userId) => {
   assertValidId(eventId, "Evento no encontrado");
 
   try {
-    return await runInTransaction(async (session) => {
+    const result = await runInTransaction(async (session) => {
       const now = new Date();
 
       // 1. Validar reglas y descontar cupos en una sola operación atómica
@@ -118,6 +122,19 @@ const createBooking = async (eventId, quantity, userId) => {
 
       return { booking, tickets };
     });
+    const [userDoc, eventDoc] = await Promise.all([
+      User.findById(userId).select("name email"),
+      Event.findById(eventId).select("title"),
+    ]);
+    if (userDoc && eventDoc && result.tickets.length > 0) {
+      try {
+        await sendBookingConfirmationEmail(userDoc, eventDoc, result.tickets[0].code);
+      } catch (emailErr) {
+        console.warn("No se pudo enviar correo de confirmación:", emailErr.message);
+      }
+    }
+
+    return result;
   } catch (err) {
     // Índice único parcial (user + event con status "confirmed")
     if (err.code === 11000 && err.keyPattern && err.keyPattern.user && err.keyPattern.event) {
@@ -156,7 +173,7 @@ const cancelBooking = async (bookingId, user, reason = null) => {
     );
   }
 
-  return await runInTransaction(async (session) => {
+  const cancelled = await runInTransaction(async (session) => {
     // 1. Si alguna entrada ya se usó en puerta, la reservación no se puede cancelar
     const usedTickets = await Ticket.countDocuments({ booking: booking._id, status: "used" }).session(session);
     if (usedTickets > 0) {
@@ -190,6 +207,19 @@ const cancelBooking = async (bookingId, user, reason = null) => {
 
     return cancelled;
   });
+  const [userDoc, eventDoc] = await Promise.all([
+    User.findById(booking.user).select("name email"),
+    Event.findById(booking.event._id).select("title"),
+  ]);
+  if (userDoc && eventDoc) {
+    try {
+      await sendBookingCancellationEmail(userDoc, eventDoc);
+    } catch (emailErr) {
+      console.warn("No se pudo enviar correo de cancelación:", emailErr.message);
+    }
+  }
+
+  return cancelled;
 };
 
 // Historial de reservaciones del asistente (paginado, filtro opcional por estado)

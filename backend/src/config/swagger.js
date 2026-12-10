@@ -29,6 +29,8 @@ const swaggerSpec = {
         { name: "Events", description: "Catálogo y administración de eventos" },
         { name: "Reviews", description: "Comentarios, calificaciones y moderación" },
         { name: "Dashboard", description: "Métricas para organizadores" },
+        { name: "Bookings", description: "Reservaciones atómicas y cancelaciones" },
+        { name: "Tickets", description: "Entradas digitales y validación de códigos QR" },
     ],
     paths: {
         "/health": {
@@ -91,6 +93,7 @@ const swaggerSpec = {
                 },
             },
         },
+
         "/auth/google": {
             post: {
                 tags: ["Auth"],
@@ -280,6 +283,56 @@ const swaggerSpec = {
                 security: [{ bearerAuth: [] }],
                 responses: { 200: { description: "OK" } },
             },
+        },
+    },
+    "/bookings": {
+        post: {
+            tags: ["Bookings"],
+            summary: "Crear reservación atómica y generar entradas digitales",
+            security: [{ bearerAuth: [] }],
+            responses: { 201: { description: "Reservación confirmada" }, 409: { description: "Sin cupos o reserva duplicada" } },
+        },
+    },
+    "/bookings/mine": {
+        get: {
+            tags: ["Bookings"],
+            summary: "Consultar historial de reservaciones propias",
+            security: [{ bearerAuth: [] }],
+            responses: { 200: { description: "Lista paginada" } },
+        },
+    },
+    "/bookings/{id}/cancel": {
+        patch: {
+            tags: ["Bookings"],
+            summary: "Cancelar reservación y liberar cupos",
+            security: [{ bearerAuth: [] }],
+            parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+            responses: { 200: { description: "Reservación cancelada" } },
+        },
+    },
+    "/tickets/mine": {
+        get: {
+            tags: ["Tickets"],
+            summary: "Listar entradas digitales propias",
+            security: [{ bearerAuth: [] }],
+            responses: { 200: { description: "OK" } },
+        },
+    },
+    "/tickets/{id}": {
+        get: {
+            tags: ["Tickets"],
+            summary: "Obtener entrada digital con imagen QR en base64",
+            security: [{ bearerAuth: [] }],
+            parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+            responses: { 200: { description: "OK" } },
+        },
+    },
+    "/tickets/validate": {
+        post: {
+            tags: ["Tickets"],
+            summary: "Validar y marcar como usada una entrada QR en puerta (Organizer/Admin)",
+            security: [{ bearerAuth: [] }],
+            responses: { 200: { description: "Entrada válida" }, 409: { description: "Entrada ya utilizada" } },
         },
     },
 };
