@@ -15,14 +15,11 @@ const {
     sendPasswordResetEmail,
 } = require("./emailService");
 
-const register = async ({ name, email, password, role }) => {
+const register = async ({ name, email, password }) => {
     const existingUser = await User.findOne({ email });
     if (existingUser) {
         throw createError(409, "Ya existe una cuenta registrada con este correo");
     }
-
-    // Doble capa de seguridad: nunca permitir registro directo como admin
-    const safeRole = role === "organizer" ? "organizer" : "attendee";
 
     const { rawToken, hashedToken } = generateRandomToken();
 
@@ -30,7 +27,7 @@ const register = async ({ name, email, password, role }) => {
         name,
         email,
         password,
-        role: safeRole,
+        role: "attendee",
         authProvider: "local",
         isEmailVerified: false,
         emailVerificationToken: hashedToken,

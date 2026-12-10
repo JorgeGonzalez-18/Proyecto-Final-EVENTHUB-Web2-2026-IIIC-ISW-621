@@ -67,17 +67,6 @@
         <label class="block text-sm font-medium text-slate-700 mb-1"
           >Tipo de cuenta</label
         >
-        <select
-          v-model="form.role"
-          class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-        >
-          <option value="attendee">
-            Asistente (Descubrir y reservar eventos)
-          </option>
-          <option value="organizer">
-            Organizador (Crear y administrar eventos)
-          </option>
-        </select>
       </div>
 
       <button
@@ -108,7 +97,6 @@ const form = reactive({
   name: "",
   email: "",
   password: "",
-  role: "attendee" as "attendee" | "organizer",
 });
 
 const loading = ref(false);

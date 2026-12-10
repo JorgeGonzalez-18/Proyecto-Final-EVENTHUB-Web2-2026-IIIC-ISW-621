@@ -64,11 +64,10 @@ export const useAuth = () => {
     return res.user;
   };
 
-  const register = async (payload: {
+const register = async (payload: {
     name: string;
     email: string;
     password: string;
-    role: "attendee" | "organizer";
   }) => {
     return await request<{ user: AuthUser; message: string }>("/auth/register", {
       method: "POST",

@@ -34,7 +34,7 @@ describe("Auth, Seguridad y Panel Administrativo", () => {
             expect(res.body.user.emailVerificationToken).toBeUndefined();
         });
 
-        it("rechaza auto-registro como admin (400)", async () => {
+        it("ignora cualquier rol enviado en registro público y asigna siempre attendee", async () => {
             const res = await request(app).post("/api/auth/register").send({
                 name: "Hacker",
                 email: "hacker@test.com",
@@ -42,9 +42,9 @@ describe("Auth, Seguridad y Panel Administrativo", () => {
                 role: "admin",
             });
 
-            expect(res.status).toBe(400);
+            expect(res.status).toBe(201);
+            expect(res.body.user.role).toBe("attendee");
         });
-
         it("rechaza correos duplicados (409)", async () => {
             await User.create({
                 name: "User 1",
